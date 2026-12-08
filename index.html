@@ -77,7 +77,7 @@ let GOAL=60000,tLeft=600;
 const lx=i=>77+95*i, back=i=>-lx(i);
 // 8 voies pour le joueur : 0-3 sens retour (à gauche), 4-7 son sens ; on peut franchir le terre-plein
 // 2 voies par sens, plus une avenue à gauche et une à droite (sens unique, même direction que le joueur)
-const SLOTS=[-470,-245,-175,-80,80,175,245,470],LX=i=>SLOTS[i];
+const SLOTS=[-470,-275,-175,-80,80,175,275,470],LX=i=>SLOTS[i];
 // niveau 1 : le marché bloque l'avenue 1 ; l'avenue 2 se bouche plus loin. Distances en unités du jeu : 10 unités = 1 m
 const CFG=[{time:600,len:60000,aves:[
   {x:-470,a:6000,b:30000,name:'Avenue 1',conn:[[6000,7000],[12600,13700],[21200,22300],[27500,30000]],jam:[[15000,20800]]},
@@ -86,8 +86,10 @@ const cfg=()=>CFG[Math.min(lvl,CFG.length-1)];
 const inR=(r,w)=>r.some(([a,b])=>w>=a&&w<=b);
 const aveOf=side=>cfg().aves.find(v=>Math.sign(v.x)===side);
 const connAt=(side,w)=>{const v=aveOf(side);return !!v&&inR(v.conn,w)};
-function clampX(t){const L=px<-400,R=px>400,cl=connAt(-1,done),cr=connAt(1,done);let lo=-300,hi=300;
-  if(L){lo=-510;hi=cl?300:-440}else if(R){hi=510;lo=cr?-300:440}else{if(cl)lo=-510;if(cr)hi=510}
+const crossAt=(side,w)=>{const v=aveOf(side);return !!v&&w>=v.a-100&&w<=v.b};
+let bumpT=0;
+function clampX(t){const L=px<-400,R=px>400,cl=crossAt(-1,done),cr=crossAt(1,done);let lo=-330,hi=330;
+  if(L){lo=-510;hi=cl?330:-440}else if(R){hi=510;lo=cr?-330:440}else{if(cl)lo=-510;if(cr)hi=510}
   return Math.max(lo,Math.min(hi,t))}
 const nearest=t=>SLOTS.reduce((b,v,i)=>Math.abs(v-t)<Math.abs(SLOTS[b]-t)?i:b,0);
 // 24 arrêts : le niveau N va de l'arrêt N à l'arrêt N+1 ; l'arrêt 24 est le terminus
@@ -106,7 +108,7 @@ const CARS=[
 let sel=0,done=0,lane,px,items,score,speed,next,road,curve,running=false,last=0,best=0;
 try{best=+localStorage.getItem('record')||0}catch(e){}
 $('r').textContent=best;
-function reset(){GOAL=cfg().len;tLeft=cfg().time;lane=4;px=tx=LX(4);steer=0;done=0;items=[];score=0;speed=CARS[sel].v;road=0;curve=0;initGens();fill()}
+function reset(){bumpT=0;GOAL=cfg().len;tLeft=cfg().time;lane=4;px=tx=LX(4);steer=0;done=0;items=[];score=0;speed=CARS[sel].v;road=0;curve=0;initGens();fill()}
 const jamMain=w=>w>2500&&w<GOAL-3000&&!((w%12000)>5200&&(w%12000)<6400);
 const rnd=(a,b)=>a+Math.random()*(b-a);
 // générateurs de trafic : un par voie, avec la vitesse propre de la voie (en unités par seconde)
@@ -118,7 +120,7 @@ function initGens(){
   const ave=v=>({x:v.x,dir:1,pos:v.a-200,ph:60,av:v,get:w=>{if(w<v.a||w>v.b+400)return{none:true,step:300};
     const vs=rnd(30,60),vf=rnd(260,340);return inR(v.jam,w)?{v:vs,vs,vf,gap:rnd(35,80)}:{v:vf,vs,vf,gap:rnd(250,500)}}});
   GENS=[main(80),main(175),opp(-80),opp(-175),...cfg().aves.map(ave)];
-  GENS.coin={pos:1500};
+  GENS.coin={pos:1500};GENS.pot={pos:900};GENS.hz={pos:5000};
 }
 function fill(){
   for(const g of GENS){
@@ -130,6 +132,17 @@ function fill(){
   const c=GENS.coin;
   while(c.pos<done+FAR){const av=cfg().aves.filter(v=>c.pos>=v.a&&c.pos<=v.b-900),pick=Math.random()<.55&&av.length?av[Math.random()*av.length|0].x:(Math.random()<.5?80:175);
     items.push({x:pick,z:c.pos-done,v:0,dir:1,coin:true,type:'taxi',col:'#ffc928'});c.pos+=rnd(900,1800)}
+  hazards();
+}
+function hazards(){
+  const q=GENS.pot;while(q.pos<done+FAR){const av=cfg().aves.filter(v=>q.pos>=v.a&&q.pos<=v.b-600),r=Math.random(),
+    xx=r<.3&&av.length?av[Math.random()*av.length|0].x:[80,175,80,175,-80,-175][Math.random()*6|0];
+    items.push({x:xx,z:q.pos-done,v:0,dir:1,pot:true,type:'taxi',col:'#000'});q.pos+=rnd(450,1100)}
+  const h=GENS.hz;while(h.pos<done+FAR-700){const w=h.pos;
+    if(w>4000&&w<GOAL-4000&&!cfg().aves.some(a=>a.conn.some(c=>w>c[0]-900&&w<c[1]+900))){
+      const xx=Math.random()<.5?80:175;items=items.filter(i=>!(i.x===xx&&!i.pot&&!i.coin&&Math.abs(i.z-(w-done))<420));
+      items.push({x:xx,z:w-done,v:0,dir:1,type:'truck',col:'#cfcabb',broken:true})}
+    h.pos+=rnd(5000,9000)}
 }
 function poly(g,col,pts){g.fillStyle=col;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fill()}
 function box(g,col,X,Y,w,h,r){g.fillStyle=col;g.beginPath();g.roundRect(X,Y,w,h,r);g.fill()}
@@ -270,6 +283,11 @@ function scenery(o,cx,y,k){
     line(skin,6,[[-11,-76],[-17+sw*.5,-48]]);line(skin,6,[[11,-76],[17-sw*.5,-48]]);
     dot(0,-97,11,skin);dot(0,-103,9,'#16110f');
     if(n%7===0){R(-20,-125,40,14,'#c98b3c',6)} // bassine portée sur la tête
+  }else if(o.kind==='agent'){
+    const sw=Math.sin(o.step*.4)*10;
+    line('#1b2540',10,[[-8,0],[0,-44],[8,0]]);R(-13,-88,26,46,'#3d7be0',8);R(-13,-60,26,6,'#f6f3e8',1);
+    line('#74452a',6,[[-12,-80],[-20,-52]]);line('#74452a',6,[[12,-80],[26+sw,-112]]);dot(26+sw,-114,5,'#fff');
+    dot(0,-100,11,'#74452a');R(-11,-120,22,10,'#f6f3e8',4);R(-11,-112,22,3,'#1b2540',1)
   }else if(o.kind==='house'){
     const w=170+n*37%60,h=n%7===0?520:150+n*53%260,col=n%7===0?'#b8673a':['#e6c25a','#d9cdb4','#e6d9b8','#c9c4ba','#b9c3cc','#f0ead8'][n%6];
     R(-w/2,-h,w,h,col,3);R(-w/2-5,-h-9,w+10,12,'#8a5a45');
@@ -327,7 +345,7 @@ function cab(){
   // GPS : véhicules proches vus de dessus
   box(x,'#0b0d12',200,412,100,70,6);box(x,'#3b3f49',226,416,48,62,0);
   const gx=v=>250+(v-220)*.13,gy=z=>466-z*.017;
-  for(const it of items)if(!it.coin&&!it.facing&&it.z<2800&&it.z>0)box(x,'#ff5a4d',gx(it.x)-3,gy(it.z)-4,6,8,2);
+  for(const it of items)if(!it.coin&&!it.pot&&!it.facing&&it.z<2800&&it.z>0)box(x,'#ff5a4d',gx(it.x)-3,gy(it.z)-4,6,8,2);
   box(x,'#3fd0ff',gx(px)-4,464,8,11,2);
   x.restore();
   // volant
@@ -378,9 +396,10 @@ function draw(){
   const walk=performance.now()/1000;
   const aveNear=(side,w,m=0)=>{const v=aveOf(side);return v&&w>=v.a-m&&w<=v.b+m?v:null};
   const noConn=(side,w)=>!connAt(side,w);
+  row(1900,3,(z,side,n)=>{const k=n>>1;if(side===(k%2?1:-1)&&noConn(side,z+500+done))list.push({z:z+500,side,n,kind:'agent',off:side*300,step:walk*7})});
   row(260,13,(z,side,n)=>{const v=aveOf(side),w=z+done;list.push({z,side,n,kind:'house',off:side*(v&&w>v.a-300&&w<v.b+300?900:760)})});
   row(1170,4,(z,side,n)=>list.push({z:z+200,side,n,kind:'ad',off:side*(n%2?700:790)}));
-  row(390,9,(z,side,n)=>{if(noConn(side,z+130+done))list.push({z:z+130,side,n,kind:['stall','palm','lamp'][n%3],off:side*(n%3===2?370:345)})});
+  row(390,9,(z,side,n)=>{if(noConn(side,z+130+done))list.push({z:z+130,side,n,kind:['stall','palm','lamp'][n%3],off:side*(n%3===2?405:385)})});
   row(210,15,(z,side,n)=>list.push({z:z+60,side,n,kind:'tree',off:side*(820+n*17%40)}));
   // le long des avenues : étalages, joueurs de dames, marché ; plus dense là où l'avenue est bloquée
   for(const v of cfg().aves){const side=Math.sign(v.x);
@@ -396,7 +415,7 @@ function draw(){
   for(let n=0;n<44;n++){
     const side=n&1?1:-1,dir=n%4<2?1:-1,v=40+n%5*9;
     const z=(((n*137+walk*v*dir-road)%2800)+2800)%2800-100;
-    list.push({z,side,n,kind:'man',off:side*(335+n*29%50),step:walk*7+n});
+    list.push({z,side,n,kind:'man',off:side*(365+n*29%40),step:walk*7+n});
   }
   if(GOAL-done<FAR+200)list.push({z:GOAL-done,kind:'gate'});
   list.push({z:0,me:true});
@@ -410,9 +429,14 @@ function draw(){
       for(let i=0;i<6;i++)box(x,i%2?'#f6f3e8':'#e9453a',Math.min(a,b)+Math.abs(b-a)*i/6,y-46*kk,Math.abs(b-a)/6+1,16*kk,0);
       box(x,'#4a505c',Math.min(a,b)-4*kk,y-60*kk,8*kk,60*kk,2*kk);box(x,'#4a505c',Math.max(a,b)-4*kk,y-60*kk,8*kk,60*kk,2*kk)}
     else if(o.kind)scenery(o,X(o.off,s),y,s*U*1.25);
+    else if(o.pot){const cx=X(o.x,s);x.fillStyle='#2a221d';x.beginPath();x.ellipse(cx,y-2*s,40*U*s,11*U*s,0,0,7);x.fill();x.strokeStyle='rgba(150,130,110,.6)';x.lineWidth=2*s;x.stroke()}
     else if(o.coin){
       const cx=X(o.x,s);x.fillStyle='#ffc928';x.strokeStyle='#8a6500';x.lineWidth=5*s;x.beginPath();x.ellipse(cx,y-30*s,20*s,24*s,0,0,7);x.fill();x.stroke();
-    }else roadCar(x,o.x,o.z,o.type,o.col,o.facing);
+    }else{roadCar(x,o.x,o.z,o.type,o.col,o.facing);
+      if(o.broken){const zr=o.z-HALF.truck*U;if(zr>25){const s2=sc(zr),bl=Math.floor(performance.now()/350)%2,yy=Y(s2)-45*U*s2;
+        if(bl)for(const dx of[-42,42]){x.fillStyle='#ffa000';x.beginPath();x.arc(X(o.x+dx,s2),yy,5*U*s2*1.6,0,7);x.fill()}
+        const zt=zr-110;if(zt>25){const s3=sc(zt),cx=X(o.x,s3),by=Y(s3),k=U*s3;poly(x,'#e9453a',[[cx-22*k,by],[cx+22*k,by],[cx,by-38*k]]);poly(x,'#fff',[[cx-12*k,by-5*k],[cx+12*k,by-5*k],[cx,by-27*k]])}}}
+    }
   }
   if(SKY[weather][3]){x.fillStyle=`rgba(4,8,28,${SKY[weather][3]})`;x.fillRect(0,0,W,H)}
   if(weather===2){const g=x.createRadialGradient(W/2,390,10,W/2,390,190);g.addColorStop(0,'rgba(255,240,180,.28)');g.addColorStop(1,'rgba(255,240,180,0)');x.fillStyle=g;x.fillRect(0,200,W,360)}
@@ -454,11 +478,13 @@ $('snd').onclick=()=>{muted=!muted;$('snd').textContent='Son : '+(muted?'non':'o
 document.addEventListener('visibilitychange',()=>{if(au)document.hidden?au.suspend():au.resume()});
 function sideObs(){const o=[],walk=performance.now()/1000;
   for(let n=0;n<44;n++){const side=n&1?1:-1,dir=n%4<2?1:-1,v=40+n%5*9;
-    o.push({z:(((n*137+walk*v*dir-road)%2800)+2800)%2800-100,x:side*(335+n*29%50),r:22,why:'ped'})}
+    o.push({z:(((n*137+walk*v*dir-road)%2800)+2800)%2800-100,x:side*(365+n*29%40),r:22,why:'ped'})}
   const first=Math.floor((road-300)/390);
   for(let k=first;k<first+3;k++){const z=k*390+130-road;
     for(const side of[-1,1]){const nn=k*2+(side>0);if(connAt(side,z+done))continue;const kd=nn%3;
-      o.push({z,x:side*(kd===2?370:345),r:kd===2?14:38,why:'obs'})}}
+      o.push({z,x:side*(kd===2?405:385),r:kd===2?14:38,why:'obs'})}}
+  const f2=Math.floor((road-900)/1900);
+  for(let k=f2;k<f2+3;k++){const z=k*1900+500-road,side=k%2?1:-1;if(!connAt(side,z+done))o.push({z,x:side*300,r:18,why:'obs'})}
   return o}
 function sideHit(front,rear){if(Math.abs(px)<200||Math.abs(px)>420)return null;
   for(const b of sideObs())if(b.z-18<front&&b.z+18>rear&&Math.abs(b.x-px)<b.r+44)return b.why;return null}
@@ -469,8 +495,10 @@ function step(dt){
   tLeft-=dt;if(tLeft<=0){score=0;return end(false,'time')}
   speed=brake?Math.max(40,speed-520*dt):Math.min(me.v+300,speed+(gas?me.a+170:me.a)*dt);
   // file de voitures : on ne peut pas rouler plus vite que le véhicule qui est devant dans sa voie
-  for(const it of items){if(it.coin||it.dir<0||it.z<=0||Math.abs(it.x-px)>68)continue;
+  for(const it of items){if(it.coin||it.pot||it.dir<0||it.z<=0||Math.abs(it.x-px)>68)continue;
     const gap=it.z-HALF[it.type]*U-front;speed=Math.min(speed,it.v+Math.max(0,gap-25)*1.5)}
+  for(const b of items){if(b.coin||b.pot||b.dir<0||b.v!==0)continue;
+    for(const c of items){if(c===b||c.coin||c.pot||c.dir<0||c.av||c.v===0||c.x!==b.x)continue;const d=b.z-c.z;if(d>0&&d<(HALF[b.type]+HALF[c.type])*U+40)c.v=0}}
   road+=speed*dt;done+=speed*dt;score+=10*me.k*dt*(speed>250?1:.3);
   curve=Math.sin(road/2600)*.8;
   if(px<-40&&px>-300)score+=25*dt;
@@ -478,10 +506,11 @@ function step(dt){
   px+=(tx-px)*Math.min(1,dt*me.h);
   for(const v of cfg().aves){const sd=Math.sign(v.x);if(Math.sign(px)===sd&&Math.abs(px)>400&&done>v.b-250){tx=sd*175;lane=nearest(tx)}}
   if(Math.abs(px)>200&&Math.abs(px)<400)speed=Math.min(speed,300);
-  { const hit=sideHit(front,rear); if(hit)return end(false,hit) }
+  if(bumpT>0)bumpT-=dt;else if(sideHit(front,rear)){bumpT=.8;speed=Math.min(speed,70);score=Math.max(0,score-30);tone(140,.3,'square',.3);tone(220,.15,'sawtooth',.1,.05)}
   for(const it of items){
     if(it.av)it.v=inR(it.av.jam,done+it.z)?it.vs:it.vf;
     it.z-=(it.dir>0?speed-it.v:speed+it.v)*dt;
+    if(it.pot){if(it.z-14<front&&it.z+14>rear&&Math.abs(it.x-px)<52){speed=Math.min(speed,130);score=Math.max(0,score-20);tone(90,.25,'square',.3);it.gone=true}continue}
     const h=it.coin?18:HALF[it.type]*U;
     if(it.z-h<front&&it.z+h>rear&&Math.abs(it.x-px)<(it.coin?60:78)){if(it.coin){score+=50;it.gone=true;tone(990,.1,'sine',.2);tone(1480,.18,'sine',.2,.08)}else return end()}
   }
